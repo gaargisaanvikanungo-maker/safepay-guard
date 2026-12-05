@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SafePay — Payment Alert &amp; Validation Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container">
+      <h1>SafePay</h1>
+      <p>Payment Risk Rules, Input Validation &amp; Transaction Monitor</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="cards">
+      <div class="card">
+        <span class="label">Total Transactions</span>
+        <strong id="stat-total">--</strong>
+      </div>
+      <div class="card">
+        <span class="label">Approved</span>
+        <strong id="stat-approved" class="text-green">--</strong>
+      </div>
+      <div class="card">
+        <span class="label">Flagged for Review</span>
+        <strong id="stat-flagged" class="text-red">--</strong>
+      </div>
+      <div class="card">
+        <span class="label">Total Volume</span>
+        <strong id="stat-volume">--</strong>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="panel">
+        <h2>Check &amp; Submit a Payment</h2>
+        <form id="payment-form">
+          <label>Card Last 4 Digits</label>
+          <input type="text" id="card_last4" value="4242" maxlength="4" required />
+
+          <label>Merchant Name</label>
+          <input type="text" id="merchant" value="Amazon Retail" required />
+
+          <label>Category</label>
+          <input type="text" id="category" value="ecommerce" required />
+
+          <label>Amount (USD)</label>
+          <input type="number" id="amount_usd" value="125.00" step="0.01" required />
+
+          <button type="submit">Run Payment Checks</button>
+        </form>
+        <div id="check-result" class="notice hidden"></div>
+      </div>
+
+      <div class="panel">
+        <div class="table-header">
+          <h2>Recent Transactions</h2>
+          <div class="search-box">
+            <input type="text" id="search-input" placeholder="Search merchant, status, category..." />
+            <button type="button" id="search-btn">Filter</button>
+          </div>
+        </div>
+        <div id="search-error" class="notice error hidden"></div>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Card</th>
+              <th>Merchant</th>
+              <th>Category</th>
+              <th>Amount</th>
+              <th>Status</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="txn-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    async function loadTransactions(query = "") {
+      const errBox = document.getElementById("search-error");
+      errBox.classList.add("hidden");
+      const res = await fetch(`/api/transactions?q=${encodeURIComponent(query)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        errBox.textContent = data.error || "Filter rejected.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      document.getElementById("stat-total").textContent = data.summary.total_count;
+      document.getElementById("stat-approved").textContent = data.summary.approved_count;
+      document.getElementById("stat-flagged").textContent = data.summary.flagged_count;
+      document.getElementById("stat-volume").textContent = `$${data.summary.total_volume_usd.toFixed(2)}`;
+
+      const tbody = document.getElementById("txn-body");
+      tbody.innerHTML = "";
+      for (const row of data.transactions) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>#${row.id}</td>
+          <td>**** ${row.card_last4}</td>
+          <td>${row.merchant}</td>
+          <td>${row.category}</td>
+          <td>$${Number(row.amount_usd).toFixed(2)}</td>
+          <td><span class="badge ${row.status}">${row.status}</span></td>
+          <td>${row.created_at}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    document.getElementById("payment-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const box = document.getElementById("check-result");
+      const payload = {
+        card_last4: document.getElementById("card_last4").value,
+        merchant: document.getElementById("merchant").value,
+        category: document.getElementById("category").value,
+        amount_usd: Number(document.getElementById("amount_usd").value),
+      };
+      const res = await fetch("/api/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      box.classList.remove("hidden", "error", "ok", "warn");
+      if (!res.ok) {
+        box.classList.add("error");
+        box.textContent = `Blocked: ${data.error}`;
+      } else {
+        box.classList.add(data.status === "flagged" ? "warn" : "ok");
+        box.textContent = `Status: ${data.status.toUpperCase()} — ${data.reasons.join("; ")}`;
+        loadTransactions(document.getElementById("search-input").value);
+      }
+    });
+
+    document.getElementById("search-btn").addEventListener("click", () => {
+      loadTransactions(document.getElementById("search-input").value);
+    });
+
+    loadTransactions();
+  </script>
+</body>
+</html>
